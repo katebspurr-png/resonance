@@ -268,7 +268,10 @@ struct ImportRecordingsView: View {
                     continue
                 }
                 
-                let duration = CMTimeGetSeconds(AVAsset(url: destURL).duration)
+                // Recordings are stored under a .m4a name whatever their real format.
+                // AVAsset trusts the extension and reports 0s for an MP3 or WAV saved
+                // that way; AVAudioPlayer (which playback uses) reads the content.
+                let duration = (try? AVAudioPlayer(contentsOf: destURL))?.duration ?? 0
                 guard duration.isFinite && duration > 0 else {
                     try? FileManager.default.removeItem(at: destURL)
                     DispatchQueue.main.async {
