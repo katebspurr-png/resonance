@@ -55,6 +55,7 @@ struct CustomTabBar: View {
                     Hairline(),
                     alignment: .top
                 )
+                .ignoresSafeArea(edges: .bottom)
             
             HStack(spacing: 0) {
                 TabBarItem(

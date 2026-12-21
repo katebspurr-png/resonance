@@ -361,11 +361,11 @@ struct ImportRecordingsView: View {
                 let fileName = file.deletingPathExtension().lastPathComponent
                 let fileId = fileName // Use filename as ID
                 
-                // Check if already imported
+                // The app keeps its own recordings in this same folder, so files that
+                // already belong to a recording are expected here; skip them quietly.
                 if appState.recordings.contains(where: { $0.id == fileId }) {
                     DispatchQueue.main.async {
                         importLog.append("⏭️ Skipped: \(fileName) (already imported)")
-                        problems.append(ImportProblem(name: fileName, reason: "Is already in your Library."))
                     }
                     continue
                 }
@@ -382,12 +382,17 @@ struct ImportRecordingsView: View {
                     continue
                 }
                 
-                // Move file to app's recordings directory
+                // Recordings live in this folder as <id>.m4a. A dropped .m4a is
+                // therefore already at its destination: removing the destination
+                // first would delete the very file being imported.
                 let destURL = appState.audioManager.fileURL(for: fileId)
-                try? FileManager.default.removeItem(at: destURL) // Remove if exists
+                let alreadyInPlace = file.standardizedFileURL.path == destURL.standardizedFileURL.path
                 
                 do {
-                    try FileManager.default.copyItem(at: file, to: destURL)
+                    if !alreadyInPlace {
+                        try? FileManager.default.removeItem(at: destURL) // Remove if exists
+                        try FileManager.default.copyItem(at: file, to: destURL)
+                    }
                     
                     // Create recording metadata
                     DispatchQueue.main.async {
@@ -403,7 +408,9 @@ struct ImportRecordingsView: View {
                     }
                     
                     // Delete original file after successful import
-                    try? FileManager.default.removeItem(at: file)
+                    if !alreadyInPlace {
+                        try? FileManager.default.removeItem(at: file)
+                    }
                     
                 } catch {
                     DispatchQueue.main.async {
@@ -414,9 +421,9 @@ struct ImportRecordingsView: View {
             }
             
             DispatchQueue.main.async {
-                if audioFiles.isEmpty {
+                if importedCount == 0 && problems.isEmpty {
                     importLog.append("ℹ️ No new files found in Recordings folder")
-                    finishImport(note: "No audio files are in the Recordings folder yet. Copy some in from a Mac with Finder, or use Choose Audio Files.")
+                    finishImport(note: "No new audio files are in the Recordings folder. Copy some in from a Mac with Finder, or use Choose Audio Files.")
                 } else {
                     finishImport()
                 }
