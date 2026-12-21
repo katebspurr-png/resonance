@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
 
 struct ImportRecordingsView: View {
     @EnvironmentObject var appState: AppState
@@ -8,12 +9,6 @@ struct ImportRecordingsView: View {
     @State private var importedCount = 0
     @State private var showingFilePicker = false
     @State private var importLog: [String] = []
-    @State private var importMode: ImportMode = .scan
-    
-    enum ImportMode {
-        case scan
-        case json
-    }
     
     var body: some View {
         NavigationView {
@@ -29,7 +24,7 @@ struct ImportRecordingsView: View {
                             .font(.resDisplay)
                             .foregroundColor(.resText)
                         
-                        Text("Import your existing recordings from the web app or other sources")
+                        Text("Bring in audio you recorded elsewhere, like Voice Memos or files in iCloud Drive")
                             .font(.resBody)
                             .foregroundColor(.resTextMuted)
                             .multilineTextAlignment(.center)
@@ -44,76 +39,41 @@ struct ImportRecordingsView: View {
                         
                         InstructionStep(
                             number: 1,
-                            text: "Connect your iPhone to your Mac with a cable and open Finder"
+                            text: "Tap Choose Audio Files below"
                         )
                         
                         InstructionStep(
                             number: 2,
-                            text: "Select your iPhone in the sidebar, open the Files tab, then expand Resonance"
+                            text: "Pick one or more .m4a, .mp3, or .wav files from Files, iCloud Drive, or anywhere else you keep them"
                         )
                         
                         InstructionStep(
                             number: 3,
-                            text: "Drag your .m4a, .mp3, or .wav files into the Recordings folder"
+                            text: "They're added to your recordings, ready to play"
                         )
                         
-                        InstructionStep(
-                            number: 4,
-                            text: "Come back here and tap Scan for New Recordings below"
-                        )
+                        Text("Tip: to import a Voice Memo, open it in Voice Memos, tap Share, then Save to Files.")
+                            .font(.resCaption)
+                            .foregroundColor(.resTextMuted)
                     }
                     .padding(20)
                     .background(Color.resCard)
                     .cornerRadius(16)
                     
-                    // Import mode selector
-                    HStack(spacing: 12) {
-                        Button(action: {
-                            importMode = .scan
-                            HapticManager.shared.selection()
-                        }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "doc.text.magnifyingglass")
-                                    .font(.system(size: 14))
-                                Text("Scan Files")
-                                    .font(.resCaption.weight(.medium))
-                            }
-                            .foregroundColor(importMode == .scan ? .white : .resText)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(importMode == .scan ? Color.resSage : Color.resCard)
-                            .cornerRadius(12)
-                        }
-                        
-                        Button(action: {
-                            importMode = .json
-                            HapticManager.shared.selection()
-                        }) {
-                            HStack(spacing: 8) {
-                                Image(systemName: "doc.badge.gearshape")
-                                    .font(.system(size: 14))
-                                Text("Import JSON")
-                                    .font(.resCaption.weight(.medium))
-                            }
-                            .foregroundColor(importMode == .json ? .white : .resText)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(importMode == .json ? Color.resSage : Color.resCard)
-                            .cornerRadius(12)
-                        }
-                    }
-                    
-                    // Action button
-                    Button(action: importMode == .scan ? scanForRecordings : importFromJSON) {
+                    // Primary action: system file picker
+                    Button(action: {
+                        HapticManager.shared.selection()
+                        showingFilePicker = true
+                    }) {
                         HStack(spacing: 12) {
                             if isImporting {
                                 ProgressView()
                                     .progressViewStyle(CircularProgressViewStyle(tint: .white))
                             } else {
-                                Image(systemName: importMode == .scan ? "doc.text.magnifyingglass" : "doc.badge.gearshape")
+                                Image(systemName: "folder")
                                     .font(.system(size: 18))
                             }
-                            Text(isImporting ? "Importing..." : (importMode == .scan ? "Scan for New Recordings" : "Import from JSON Package"))
+                            Text(isImporting ? "Importing..." : "Choose Audio Files")
                                 .font(.resBodyMd.weight(.semibold))
                         }
                         .foregroundColor(.white)
@@ -123,6 +83,51 @@ struct ImportRecordingsView: View {
                         .cornerRadius(16)
                     }
                     .disabled(isImporting)
+                    
+                    // Secondary: files copied in from a Mac via Finder
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Copying from a Mac?")
+                            .font(.resSemibold)
+                            .foregroundColor(.resText)
+                        
+                        Text("Connect your iPhone, open Finder, select your iPhone, open the Files tab, and drag audio files into Resonance › Recordings. Then tap Scan Recordings Folder.")
+                            .font(.resBodySm)
+                            .foregroundColor(.resTextMuted)
+                        
+                        Button(action: scanForRecordings) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "doc.text.magnifyingglass")
+                                    .font(.system(size: 14))
+                                Text("Scan Recordings Folder")
+                                    .font(.resBodyMd.weight(.medium))
+                            }
+                            .foregroundColor(.resSage)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.resSageSoft)
+                            .cornerRadius(12)
+                        }
+                        .disabled(isImporting)
+                    }
+                    .padding(20)
+                    .background(Color.resCard)
+                    .cornerRadius(16)
+                    
+                    #if DEBUG
+                    // Developer-only: one-time migration package from the web app
+                    Button(action: importFromJSON) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.badge.gearshape")
+                                .font(.system(size: 14))
+                            Text("Import JSON Package (debug)")
+                                .font(.resCaption.weight(.medium))
+                        }
+                        .foregroundColor(.resTextMuted)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                    }
+                    .disabled(isImporting)
+                    #endif
                     
                     // Import log
                     if !importLog.isEmpty {
@@ -205,6 +210,86 @@ struct ImportRecordingsView: View {
                             .foregroundColor(.resText)
                     }
                 }
+            }
+            .fileImporter(
+                isPresented: $showingFilePicker,
+                allowedContentTypes: [.mpeg4Audio, .mp3, .wav],
+                allowsMultipleSelection: true
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    importPickedFiles(urls)
+                case .failure(let error):
+                    importLog = ["❌ Could not open files (\(error.localizedDescription))"]
+                }
+            }
+        }
+    }
+    
+    /// Imports files chosen in the system file picker. The picker hands back
+    /// security-scoped URLs outside the app sandbox (iCloud Drive, other apps),
+    /// so each one is opened with scoped access and read through a file
+    /// coordinator, which also downloads iCloud files that aren't local yet.
+    private func importPickedFiles(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        isImporting = true
+        importLog = []
+        importedCount = 0
+        
+        DispatchQueue.global(qos: .userInitiated).async {
+            for url in urls {
+                let fileName = url.deletingPathExtension().lastPathComponent
+                let recordingId = UUID().uuidString
+                let destURL = appState.audioManager.fileURL(for: recordingId)
+                
+                let accessing = url.startAccessingSecurityScopedResource()
+                defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+                
+                var copyError: Error?
+                var coordinatorError: NSError?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinatorError) { readableURL in
+                    do {
+                        try? FileManager.default.removeItem(at: destURL)
+                        try FileManager.default.copyItem(at: readableURL, to: destURL)
+                    } catch {
+                        copyError = error
+                    }
+                }
+                
+                if let error = copyError ?? coordinatorError {
+                    DispatchQueue.main.async {
+                        importLog.append("❌ Failed: \(fileName) (\(error.localizedDescription))")
+                    }
+                    continue
+                }
+                
+                let duration = CMTimeGetSeconds(AVAsset(url: destURL).duration)
+                guard duration.isFinite && duration > 0 else {
+                    try? FileManager.default.removeItem(at: destURL)
+                    DispatchQueue.main.async {
+                        importLog.append("❌ Skipped: \(fileName) (not a playable audio file)")
+                    }
+                    continue
+                }
+                
+                DispatchQueue.main.async {
+                    appState.addRecording(
+                        id: recordingId,
+                        title: fileName.replacingOccurrences(of: "_", with: " "),
+                        text: "Imported recording",
+                        category: nil
+                    )
+                    importedCount += 1
+                    importLog.append("✅ Imported: \(fileName)")
+                }
+            }
+            
+            DispatchQueue.main.async {
+                if importedCount > 0 {
+                    HapticManager.shared.success()
+                    importLog.append("🎉 Import complete!")
+                }
+                isImporting = false
             }
         }
     }
@@ -302,7 +387,7 @@ struct ImportRecordingsView: View {
                     importLog.append("🎉 Import complete!")
                 } else if audioFiles.isEmpty {
                     importLog.append("ℹ️ No new files found in Recordings folder")
-                    importLog.append("ℹ️ Add .m4a files via iTunes File Sharing")
+                    importLog.append("ℹ️ Use Choose Audio Files, or copy files in from a Mac with Finder")
                 } else {
                     importLog.append("ℹ️ All files already imported")
                 }
