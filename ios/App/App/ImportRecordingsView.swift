@@ -7,11 +7,16 @@ struct ImportRecordingsView: View {
     @Environment(\.dismiss) var dismiss
     @State private var isImporting = false
     @State private var importedCount = 0
+    @State private var importedNames: [String] = []
+    @State private var problems: [ImportProblem] = []
+    @State private var resultNote: String?
+    @State private var hasResult = false
     @State private var showingFilePicker = false
     @State private var importLog: [String] = []
     
     var body: some View {
         NavigationView {
+            ScrollViewReader { scroller in
             ScrollView {
                 VStack(spacing: 24) {
                     // Header
@@ -84,6 +89,22 @@ struct ImportRecordingsView: View {
                     }
                     .disabled(isImporting)
                     
+                    // Result of the last import, right under the button that started it
+                    if hasResult && !isImporting {
+                        ImportResultCard(
+                            importedNames: importedNames,
+                            problems: problems,
+                            note: resultNote,
+                            onDone: { dismiss() },
+                            onImportMore: {
+                                HapticManager.shared.selection()
+                                showingFilePicker = true
+                            }
+                        )
+                        .id("importResult")
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                    
                     // Secondary: files copied in from a Mac via Finder
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Copying from a Mac?")
@@ -129,6 +150,7 @@ struct ImportRecordingsView: View {
                     .disabled(isImporting)
                     #endif
                     
+                    #if DEBUG
                     // Import log
                     if !importLog.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
@@ -155,32 +177,6 @@ struct ImportRecordingsView: View {
                         .cornerRadius(16)
                     }
                     
-                    // Success message
-                    if importedCount > 0 {
-                        VStack(spacing: 12) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 48))
-                                .foregroundColor(Color(hex: "#10B981"))
-                            
-                            Text("Imported \(importedCount) recording\(importedCount == 1 ? "" : "s")")
-                                .font(.resSemibold)
-                                .foregroundColor(.resText)
-                            
-                            Button(action: { dismiss() }) {
-                                Text("Done")
-                                    .font(.resBodyMd.weight(.medium))
-                                    .foregroundColor(.resSage)
-                                    .padding(.horizontal, 24)
-                                    .padding(.vertical, 12)
-                                    .background(Color.resSageSoft)
-                                    .cornerRadius(12)
-                            }
-                        }
-                        .padding(24)
-                        .background(Color.resCard)
-                        .cornerRadius(16)
-                    }
-                    
                     // Technical Details
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Technical Details")
@@ -197,11 +193,19 @@ struct ImportRecordingsView: View {
                     .padding(20)
                     .background(Color.resCard)
                     .cornerRadius(16)
+                    #endif
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 100)
             }
             .background(Color.resBg)
+            .onChange(of: isImporting) { importing in
+                guard !importing, hasResult else { return }
+                withAnimation(.easeOut(duration: 0.3)) {
+                    scroller.scrollTo("importResult", anchor: .center)
+                }
+            }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -220,7 +224,9 @@ struct ImportRecordingsView: View {
                 case .success(let urls):
                     importPickedFiles(urls)
                 case .failure(let error):
+                    beginImport()
                     importLog = ["❌ Could not open files (\(error.localizedDescription))"]
+                    finishImport(note: "The files couldn't be opened. Please try again.")
                 }
             }
         }
@@ -232,9 +238,7 @@ struct ImportRecordingsView: View {
     /// coordinator, which also downloads iCloud files that aren't local yet.
     private func importPickedFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        isImporting = true
-        importLog = []
-        importedCount = 0
+        beginImport()
         
         DispatchQueue.global(qos: .userInitiated).async {
             for url in urls {
@@ -259,6 +263,7 @@ struct ImportRecordingsView: View {
                 if let error = copyError ?? coordinatorError {
                     DispatchQueue.main.async {
                         importLog.append("❌ Failed: \(fileName) (\(error.localizedDescription))")
+                        problems.append(ImportProblem(name: fileName, reason: "Couldn't be copied. If it's in iCloud, check your connection and try again."))
                     }
                     continue
                 }
@@ -268,6 +273,7 @@ struct ImportRecordingsView: View {
                     try? FileManager.default.removeItem(at: destURL)
                     DispatchQueue.main.async {
                         importLog.append("❌ Skipped: \(fileName) (not a playable audio file)")
+                        problems.append(ImportProblem(name: fileName, reason: "Isn't a playable audio file."))
                     }
                     continue
                 }
@@ -280,24 +286,43 @@ struct ImportRecordingsView: View {
                         category: nil
                     )
                     importedCount += 1
+                    importedNames.append(fileName.replacingOccurrences(of: "_", with: " "))
                     importLog.append("✅ Imported: \(fileName)")
                 }
             }
             
             DispatchQueue.main.async {
-                if importedCount > 0 {
-                    HapticManager.shared.success()
-                    importLog.append("🎉 Import complete!")
-                }
-                isImporting = false
+                finishImport()
             }
         }
     }
     
-    private func scanForRecordings() {
+    private func beginImport() {
         isImporting = true
         importLog = []
         importedCount = 0
+        importedNames = []
+        problems = []
+        resultNote = nil
+        hasResult = false
+    }
+    
+    /// Called on the main queue when an import run finishes.
+    private func finishImport(note: String? = nil) {
+        resultNote = note
+        if importedCount > 0 {
+            HapticManager.shared.success()
+        } else if !problems.isEmpty {
+            HapticManager.shared.error()
+        }
+        withAnimation(.easeOut(duration: 0.25)) {
+            hasResult = true
+            isImporting = false
+        }
+    }
+    
+    private func scanForRecordings() {
+        beginImport()
         
         DispatchQueue.global(qos: .userInitiated).async {
             let recordingsDir = getDocumentsDirectory().appendingPathComponent("Recordings")
@@ -314,7 +339,7 @@ struct ImportRecordingsView: View {
             guard let files = try? FileManager.default.contentsOfDirectory(at: recordingsDir, includingPropertiesForKeys: nil) else {
                 DispatchQueue.main.async {
                     importLog.append("❌ Could not read Recordings folder")
-                    isImporting = false
+                    finishImport(note: "Couldn't open the Recordings folder. Try Choose Audio Files instead.")
                 }
                 return
             }
@@ -337,6 +362,7 @@ struct ImportRecordingsView: View {
                 if appState.recordings.contains(where: { $0.id == fileId }) {
                     DispatchQueue.main.async {
                         importLog.append("⏭️ Skipped: \(fileName) (already imported)")
+                        problems.append(ImportProblem(name: fileName, reason: "Is already in your Library."))
                     }
                     continue
                 }
@@ -348,6 +374,7 @@ struct ImportRecordingsView: View {
                 guard duration.isFinite && duration > 0 else {
                     DispatchQueue.main.async {
                         importLog.append("❌ Skipped: \(fileName) (invalid audio)")
+                        problems.append(ImportProblem(name: fileName, reason: "Isn't a playable audio file."))
                     }
                     continue
                 }
@@ -368,6 +395,7 @@ struct ImportRecordingsView: View {
                             category: nil
                         )
                         importedCount += 1
+                        importedNames.append(fileName.replacingOccurrences(of: "_", with: " "))
                         importLog.append("✅ Imported: \(fileName)")
                     }
                     
@@ -377,29 +405,24 @@ struct ImportRecordingsView: View {
                 } catch {
                     DispatchQueue.main.async {
                         importLog.append("❌ Failed: \(fileName) (\(error.localizedDescription))")
+                        problems.append(ImportProblem(name: fileName, reason: "Couldn't be copied into the app."))
                     }
                 }
             }
             
             DispatchQueue.main.async {
-                if importedCount > 0 {
-                    HapticManager.shared.success()
-                    importLog.append("🎉 Import complete!")
-                } else if audioFiles.isEmpty {
+                if audioFiles.isEmpty {
                     importLog.append("ℹ️ No new files found in Recordings folder")
-                    importLog.append("ℹ️ Use Choose Audio Files, or copy files in from a Mac with Finder")
+                    finishImport(note: "No audio files are in the Recordings folder yet. Copy some in from a Mac with Finder, or use Choose Audio Files.")
                 } else {
-                    importLog.append("ℹ️ All files already imported")
+                    finishImport()
                 }
-                isImporting = false
             }
         }
     }
     
     private func importFromJSON() {
-        isImporting = true
-        importLog = []
-        importedCount = 0
+        beginImport()
         
         DispatchQueue.global(qos: .userInitiated).async {
             let docsDir = getDocumentsDirectory()
@@ -410,7 +433,7 @@ struct ImportRecordingsView: View {
                 DispatchQueue.main.async {
                     importLog.append("❌ resonance-import.json not found")
                     importLog.append("ℹ️  Copy the JSON file via iTunes File Sharing first")
-                    isImporting = false
+                    finishImport(note: "resonance-import.json not found in Documents.")
                 }
                 return
             }
@@ -420,7 +443,7 @@ struct ImportRecordingsView: View {
                   let importPackage = try? JSONDecoder().decode(ImportPackage.self, from: jsonData) else {
                 DispatchQueue.main.async {
                     importLog.append("❌ Could not parse JSON file")
-                    isImporting = false
+                    finishImport(note: "resonance-import.json could not be read.")
                 }
                 return
             }
@@ -474,6 +497,7 @@ struct ImportRecordingsView: View {
                         appState.recordings.insert(recording, at: 0)
                         appState.saveRecordings()
                         importedCount += 1
+                        importedNames.append(rec.title)
                         importLog.append("✅ [\(index + 1)/\(importPackage.recordings.count)] \(rec.title)")
                     }
                     
@@ -488,14 +512,10 @@ struct ImportRecordingsView: View {
             }
             
             DispatchQueue.main.async {
-                if importedCount > 0 {
-                    HapticManager.shared.success()
-                    importLog.append("🎉 Successfully imported \(importedCount) recording(s)!")
-                    importLog.append("✨ All metadata restored")
-                } else {
+                if importedCount == 0 {
                     importLog.append("ℹ️  No new recordings imported")
                 }
-                isImporting = false
+                finishImport(note: importedCount == 0 ? "No new recordings in the package." : nil)
             }
         }
     }
@@ -526,6 +546,123 @@ struct ImportRecordingData: Codable {
     let listenCount: Int
     let affirmationId: String?
     let isBestTake: Bool
+}
+
+// MARK: - Import Result
+
+struct ImportProblem: Identifiable {
+    let id = UUID()
+    let name: String
+    let reason: String
+}
+
+/// Plain-language summary of an import: what was added, what wasn't and why,
+/// and where to go next.
+struct ImportResultCard: View {
+    let importedNames: [String]
+    let problems: [ImportProblem]
+    let note: String?
+    let onDone: () -> Void
+    let onImportMore: () -> Void
+    
+    private var succeeded: Bool { !importedNames.isEmpty }
+    
+    private var headline: String {
+        if succeeded {
+            let n = importedNames.count
+            return n == 1 ? "1 recording added" : "\(n) recordings added"
+        }
+        return problems.isEmpty ? "Nothing to import" : "Nothing was imported"
+    }
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image(systemName: succeeded ? "checkmark.circle.fill" : "info.circle.fill")
+                    .font(.system(size: 32))
+                    .foregroundColor(succeeded ? .resSage : .resTextMuted)
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(headline)
+                        .font(.resSemibold)
+                        .foregroundColor(.resText)
+                    if succeeded {
+                        Text("You'll find \(importedNames.count == 1 ? "it" : "them") in your Library.")
+                            .font(.resBodySm)
+                            .foregroundColor(.resTextMuted)
+                    }
+                }
+            }
+            
+            if succeeded {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(importedNames.indices, id: \.self) { i in
+                        HStack(spacing: 10) {
+                            Image(systemName: "waveform")
+                                .font(.system(size: 13))
+                                .foregroundColor(.resSage)
+                            Text(importedNames[i])
+                                .font(.resBodyMd)
+                                .foregroundColor(.resText)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            
+            if !problems.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(succeeded ? "Not imported" : "What happened")
+                        .font(.resCaption.weight(.medium))
+                        .foregroundColor(.resTextMuted)
+                    ForEach(problems) { problem in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(problem.name)
+                                .font(.resBodySm.weight(.medium))
+                                .foregroundColor(.resText)
+                                .lineLimit(1)
+                            Text(problem.reason)
+                                .font(.resCaption)
+                                .foregroundColor(.resTextMuted)
+                        }
+                    }
+                }
+            }
+            
+            if let note {
+                Text(note)
+                    .font(.resBodySm)
+                    .foregroundColor(.resTextMuted)
+            }
+            
+            HStack(spacing: 12) {
+                Button(action: onImportMore) {
+                    Text(succeeded ? "Import More" : "Choose Files")
+                        .font(.resBodyMd.weight(.medium))
+                        .foregroundColor(.resSage)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color.resSageSoft)
+                        .cornerRadius(12)
+                }
+                if succeeded {
+                    Button(action: onDone) {
+                        Text("Done")
+                            .font(.resBodyMd.weight(.semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.resSage)
+                            .cornerRadius(12)
+                    }
+                }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.resCard)
+        .cornerRadius(16)
+    }
 }
 
 // MARK: - Supporting Views
