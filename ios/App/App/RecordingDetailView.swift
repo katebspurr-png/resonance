@@ -243,7 +243,10 @@ struct RecordingDetailView: View {
                     
                     sectionDivider()
                     
-                    // Tone Analysis Section
+                    #if DEBUG
+                    // Tone Analysis Section — DEBUG only. The current analysis is a
+                    // placeholder (generateMockAnalysis) that does not listen to the
+                    // audio, so it must not ship until it measures the real recording.
                     VStack(spacing: 0) {
                         ToneAnalysisView(recording: recording)
                             .padding(.horizontal, ResSpacing.screen)
@@ -252,6 +255,7 @@ struct RecordingDetailView: View {
                     .background(Color.resBg)
                     
                     sectionDivider()
+                    #endif
                     
                     // Actions Section
                     VStack(spacing: 0) {

@@ -170,14 +170,10 @@ struct ThoughtTransformerView: View {
     }
     
     private func transformThought() {
-        isTransforming = true
-        
-        // Simulate AI transformation with realistic delay
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            transformedAffirmation = generateAffirmation(from: limitingBelief)
-            isTransforming = false
-            HapticManager.shared.success()
-        }
+        // Keyword-matched templates run instantly on device; no artificial delay.
+        transformedAffirmation = generateAffirmation(from: limitingBelief)
+        isTransforming = false
+        HapticManager.shared.success()
     }
     
     private func generateAffirmation(from belief: String) -> String {
