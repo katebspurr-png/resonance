@@ -14,7 +14,7 @@
     "cap:build": "vite build && npx cap sync"
   },
   "dependencies": {
-    "@capacitor/cli": "^8.1.0",
+    "@capacitor/cli": "^8.7.1",
     "@capacitor/core": "^8.1.0",
     "@capacitor/ios": "^8.4.3",
     "@dnd-kit/core": "^6.3.1",
@@ -66,7 +66,7 @@
     "react-dom": "^18.3.1",
     "react-hook-form": "^7.61.1",
     "react-resizable-panels": "^2.1.9",
-    "react-router-dom": "^6.30.6",
+    "react-router-dom": "^7.18.8",
     "recharts": "^2.15.4",
     "sonner": "^1.7.4",
     "tailwind-merge": "^2.6.0",
