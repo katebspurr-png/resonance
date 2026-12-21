@@ -181,6 +181,7 @@ struct ImmersivePlayerView: View {
                                     .fill(Color.resDarkText.opacity(0.08))
                                     .background(.ultraThinMaterial.opacity(0.3))
                                     .frame(width: 64, height: 64)
+                                    .clipShape(Circle())
                                 
                                 Image(systemName: audioManager.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.system(size: 22))

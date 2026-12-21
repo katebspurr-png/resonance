@@ -39,7 +39,7 @@ struct OnboardingVibeView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Progress dots
-            ProgressDots(currentStep: 0, totalSteps: 6)
+            ProgressDots(currentStep: 0, totalSteps: 2)
                 .padding(.top, 36)
                 .padding(.bottom, 4)
             
@@ -120,7 +120,7 @@ struct OnboardingIntentionView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Progress dots
-            ProgressDots(currentStep: 1, totalSteps: 6)
+            ProgressDots(currentStep: 1, totalSteps: 2)
                 .padding(.top, 36)
                 .padding(.bottom, 4)
             
